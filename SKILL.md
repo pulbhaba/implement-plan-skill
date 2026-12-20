@@ -1,6 +1,6 @@
 ---
 name: implement-plan
-description: Implement a plan or feature by splitting it into a tree of agents that work in parallel. Level 0 coordinates the whole feature, Level 1 coordinates one repository or independent area, Level 2 leaves implement the smallest tasks. Use when implementing a plan, or a feature that spans several repositories or splits into non-conflicting parts of one repository.
+description: Implement a plan or feature by splitting it into a tree of agents that work in parallel, each with a small, fresh context. Level 0 coordinates the whole feature and keeps only the plan and short reports, Level 1 coordinates one repository or independent area, Level 2 leaves implement the smallest tasks. Saves context and cost compared with one session doing every task, and finishes sooner. Use when implementing a plan, or a feature that spans several repositories or splits into non-conflicting parts of one repository.
 argument-hint: "<plan file or feature description>"
 ---
 
@@ -9,6 +9,17 @@ argument-hint: "<plan file or feature description>"
 This skill does one thing: it splits implementation work into a tree of agents,
 runs the independent branches in parallel, and joins the results back up the
 tree. It does not decide *what* to build: that comes from the plan.
+
+It has three aims, in this order:
+
+1. **Save context.** One session that implements task after task carries every
+   file it read, every diff and every test log into each later task, and pays
+   for all of it again on every turn. Here each task runs in a fresh agent that
+   loads only what that task needs, and the main session keeps only the plan,
+   the tree and short reports. See [Context budget](#context-budget).
+2. **Save cost.** Smaller contexts mean fewer tokens per turn, and mechanical
+   leaves can run on a cheaper model.
+3. **Finish sooner.** Independent tasks run in parallel.
 
 ```
 Level 0  root        whole feature      coordinate, set contracts, integrate, validate
@@ -24,7 +35,10 @@ step) and L1 `frontend` (leaves: enrolment screen, login challenge screen).
 ## 1. Build the tree (Level 0, main thread)
 
 1. Read the plan. If there is none, write one first (follow the project's plan
-   rules).
+   rules). If the plan does not say enough about the code to split it, send
+   one **scout** agent per repository to return a short map (relevant paths,
+   entry points, patterns to follow, checks to run) instead of reading the code
+   yourself.
 2. Split into **Level 1 nodes**: one per repository, or, in a single
    repository, one per independent feature area.
 3. Split each Level 1 node into **leaves**: the smallest tasks that can be built
@@ -45,6 +59,9 @@ Splitting rules:
   two tasks would edit the same file, merge them or give the file to the parent.
 - Never deeper than Level 2. A node with only one child collapses into its
   parent (a one-leaf repository is just a Level 1 that implements directly).
+- Don't split too fine. Every agent pays to read its instructions and the code
+  around its task, so a leaf should be one coherent change (a screen, an
+  endpoint with its tests), not a single function.
 - Small work needs no tree. If the whole thing is a few files in one repo, do it
   directly.
 
@@ -65,8 +82,8 @@ In a tool whose subagents can spawn their own, Level 1 may instead spawn its
 leaves itself (steps b and c inside one Level 1 agent). The duties stay the
 same.
 
-**Level 0** writes no feature code. It holds the tree, the contracts and the
-reports.
+**Level 0** writes no feature code and does not read source files, diffs or
+logs. It holds the tree, the contracts and the reports.
 
 **Level 1 (integrator)** reads its repository's instructions (`AGENTS.md` or
 similar agent instruction files, README), applies the leaves'
@@ -112,12 +129,38 @@ Parents read reports, not transcripts. A Level 1 report lists its leaves'
 results, the integration it did, the full check results, and the branch and
 commit.
 
+## Context budget
+
+These rules are what make the tree cheaper than one long session. Every agent
+follows them.
+
+- **One task, one fresh agent.** Never run unrelated tasks one after another in
+  the same session or agent: that is the pattern this skill replaces. Reuse an
+  agent (send it a follow-up) only for its own task, such as fixing what it
+  reported as blocked, because it already holds that context.
+- **Level 0 stays lean.** It reads the plan, writes briefs, and reads reports.
+  Anything that needs code, diffs, logs or test output goes to an agent.
+- **Briefs point, they don't paste.** Give paths, contracts and acceptance
+  criteria; the agent reads the files it needs. Copy in only what must be
+  exact (contracts, the duties of its level).
+- **Reports are short.** No code, no full diffs, no full logs. Quote only the
+  few failing lines that matter. Parents read reports, never transcripts.
+- **Integrators get reports, not leaf histories.** A Level 1 integrator reads
+  the leaves' reports and the changed files, nothing else from the leaves.
+- **Match the model to the task.** If the tool lets you choose, give
+  mechanical leaves (renames, strings, boilerplate, small tests) a cheaper,
+  faster model; keep the default for design-heavy work and integration.
+- **Record state in the plan.** Tick nodes and note branches in the plan file as
+  reports arrive, so a new session can resume from the plan instead of from a
+  long conversation.
+
 ## 5. Finish (Level 0)
 
 1. Check every node reported `done`; resolve `blocked` and `Needs from parent`
    items or re-brief the node.
 2. Validate across repositories: contracts match on both sides, end-to-end or
-   smoke checks where the project has them.
+   smoke checks where the project has them. If this needs reading code or
+   running suites, give it to one verifier agent and read its report.
 3. Update the plan: tick nodes, record branches, PRs and anything left open.
 4. Report to the user what was built, where, how it was checked, and what
    remains.

@@ -9,6 +9,13 @@ Level 1  branch   one repo / area   integrate its leaves, run checks, commit
 Level 2  leaf     smallest task     implement in owned files, test, report
 ```
 
+The point is as much context as parallelism. One session that implements task
+after task drags every file, diff and log it has seen into each later task and
+pays for them again on every turn. Here each task runs in a fresh agent with a
+small context, and the main session keeps only the plan, the tree and short
+reports. That saves tokens and cost, keeps the main session usable for longer,
+and lets independent tasks finish in parallel.
+
 It works for one feature across several repositories (for example MFA in an
 auth service and a web frontend) and for several non-conflicting features in
 one repository. The skill fixes shared contracts first, gives every file one
