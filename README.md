@@ -42,3 +42,7 @@ To make it the default, add a line like this to your project's `AGENTS.md`:
 
 See [SKILL.md](SKILL.md) for the full rules, brief and report formats, and an
 example execution tree.
+
+## License
+
+MIT. See [LICENSE](LICENSE).
