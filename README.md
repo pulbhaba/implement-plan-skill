@@ -16,6 +16,11 @@ small context, and the main session keeps only the plan, the tree and short
 reports. That saves tokens and cost, keeps the main session usable for longer,
 and lets independent tasks finish in parallel.
 
+Every agent is spawned with an explicit model instead of inheriting the main
+session's: `light` for scouting and mechanical edits, `standard` by default,
+`heavy` only with a stated reason. In Claude Code these map to Haiku, Sonnet
+and Opus; edit the table in [SKILL.md](SKILL.md#choose-the-model) to change that.
+
 It works for one feature across several repositories (for example MFA in an
 auth service and a web frontend) and for several non-conflicting features in
 one repository. The skill fixes shared contracts first, gives every file one

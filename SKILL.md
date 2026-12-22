@@ -17,8 +17,9 @@ It has three aims, in this order:
    for all of it again on every turn. Here each task runs in a fresh agent that
    loads only what that task needs, and the main session keeps only the plan,
    the tree and short reports. See [Context budget](#context-budget).
-2. **Save cost.** Smaller contexts mean fewer tokens per turn, and mechanical
-   leaves can run on a cheaper model.
+2. **Save cost.** Smaller contexts mean fewer tokens per turn, and every agent
+   runs on the cheapest model that can do its task. See
+   [Choose the model](#choose-the-model).
 3. **Finish sooner.** Independent tasks run in parallel.
 
 ```
@@ -51,7 +52,9 @@ step) and L1 `frontend` (leaves: enrolment screen, login challenge screen).
    which edits them after its children finish.
 6. Order by dependency: tasks that need another's output go in a later **wave**.
    Everything inside a wave runs in parallel.
-7. Write the tree into the plan (format below) before spawning anything.
+7. Give every node a **model tier** ([Choose the model](#choose-the-model)).
+8. Write the tree, with tiers, into the plan (format below) before spawning
+   anything.
 
 Splitting rules:
 
@@ -61,9 +64,37 @@ Splitting rules:
   parent (a one-leaf repository is just a Level 1 that implements directly).
 - Don't split too fine. Every agent pays to read its instructions and the code
   around its task, so a leaf should be one coherent change (a screen, an
-  endpoint with its tests), not a single function.
+  endpoint with its tests), not a single function. Batch small mechanical
+  edits in one repository into a single `light` leaf.
 - Small work needs no tree. If the whole thing is a few files in one repo, do it
   directly.
+
+### Choose the model
+
+An agent spawned without a model usually inherits the main session's, which is
+often the most expensive one. So **set the model explicitly on every spawn**,
+scouts, integrators and verifiers included.
+
+| Tier | Use for | Claude Code `model` |
+|---|---|---|
+| `light` | scouts; renames, strings, i18n, config, boilerplate; small changes that copy an existing pattern; running checks and reporting | `haiku` |
+| `standard` | the default: ordinary features with tests, Level 1 integration, cross-repository verification | `sonnet` |
+| `heavy` | only where a mistake is subtle or costly: security-critical logic, concurrency, risky data migrations, unclear design, hard debugging | `opus` |
+
+- Pick the tier from the task, not the level. When unsure between two, take the
+  cheaper one if the checks would catch a mistake, otherwise the dearer one.
+- `heavy` needs a reason, written next to the node in the tree. If most nodes
+  are `heavy`, the plan is probably too vague: settle the design at Level 0,
+  then hand out `standard` leaves.
+- Never use a model dearer than the main session's unless the user asks. A
+  model the user names always wins over this table.
+- **Escalate on evidence.** If an agent fails for lack of ability, retry once,
+  one tier up, in a fresh agent with the failed report in its brief. If the
+  cause was a bad brief or a missing contract, fix that and keep the tier.
+- In Claude Code, pass `model` on each Agent call and don't use
+  `subagent_type: "fork"`: a fork ignores `model` and carries the whole main
+  context. In other tools, map the tiers to their small, mid and top models; if
+  the model can't be chosen per agent, skip the tiers.
 
 ## 2. Run the tree
 
@@ -147,9 +178,8 @@ follows them.
   few failing lines that matter. Parents read reports, never transcripts.
 - **Integrators get reports, not leaf histories.** A Level 1 integrator reads
   the leaves' reports and the changed files, nothing else from the leaves.
-- **Match the model to the task.** If the tool lets you choose, give
-  mechanical leaves (renames, strings, boilerplate, small tests) a cheaper,
-  faster model; keep the default for design-heavy work and integration.
+- **Match the model to the task.** Set a model on every spawn, `standard`
+  unless the task calls for another tier ([Choose the model](#choose-the-model)).
 - **Record state in the plan.** Tick nodes and note branches in the plan file as
   reports arrive, so a new session can resume from the plan instead of from a
   long conversation.
@@ -174,15 +204,15 @@ Contracts:
 - POST /api/mfa/verify {code: string} -> 204 | 401 {error}
 
 Wave 1
-- L1 auth (backend/auth, branch feat/41-mfa)
-  - L2 TOTP enrolment API: owns src/mfa/enrol/**
-  - L2 login verify step: owns src/mfa/verify/**
+- L1 auth (backend/auth, branch feat/41-mfa) [standard]
+  - L2 TOTP enrolment API [standard]: owns src/mfa/enrol/**
+  - L2 login verify step [heavy: auth bypass risk]: owns src/mfa/verify/**
   - L1 owns: SecurityConfig.java, db migration
-- L1 frontend (frontend, branch feat/88-mfa)
-  - L2 enrolment screen: owns src/pages/mfa-enrol/**
-  - L2 login challenge screen: owns src/pages/login-mfa/**
+- L1 frontend (frontend, branch feat/88-mfa) [standard]
+  - L2 enrolment screen [standard]: owns src/pages/mfa-enrol/**
+  - L2 login challenge screen [light: copies the login form]: owns src/pages/login-mfa/**
   - L1 owns: src/routes.tsx, src/i18n/*.json
 
 Wave 2 (after wave 1)
-- L0: cross-repo check of the verify flow
+- Verifier: cross-repo check of the verify flow [standard]
 ```
